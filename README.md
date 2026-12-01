@@ -13,7 +13,8 @@ echo -n abc | ./sha256 --double
 ```
 
 Output matches the format of `sha256sum`. Directories are refused with a
-clear error instead of being treated as empty input. `-h` and `--help`
+clear error instead of being treated as empty input, checking the opened
+file itself rather than only the path. `-h` and `--help`
 print a short usage message. `-d` or `--double` hashes the digest a
 second time (SHA-256d), the same way Bitcoin does for block hashes and
 transaction ids.

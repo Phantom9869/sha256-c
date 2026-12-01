@@ -1,7 +1,9 @@
+#define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include "sha256.h"
 
@@ -101,17 +103,18 @@ int main(int argc, char **argv)
             continue;
         hashed++;
 
-        if (strcmp(argv[i], "-") != 0) {
-            if (stat(argv[i], &st) == 0 && S_ISDIR(st.st_mode)) {
-                fprintf(stderr, "sha256: %s: Is a directory\n", argv[i]);
-                status = 1;
-                continue;
-            }
-        }
-
         fp = strcmp(argv[i], "-") == 0 ? stdin : fopen(argv[i], "rb");
         if (!fp) {
             fprintf(stderr, "sha256: %s: %s\n", argv[i], strerror(errno));
+            status = 1;
+            continue;
+        }
+        /* fstat the opened handle so a directory is refused even if it
+           appeared as a regular file at path lookup time. */
+        if (fstat(fileno(fp), &st) == 0 && S_ISDIR(st.st_mode)) {
+            fprintf(stderr, "sha256: %s: Is a directory\n", argv[i]);
+            if (fp != stdin)
+                fclose(fp);
             status = 1;
             continue;
         }
