@@ -80,4 +80,29 @@ check "hash a file named -d after --" sh -c "printf '%s\n' \"$out\" | grep -q 'b
 out=$(./sha256 --help)
 check "help mentions --double" sh -c "printf '%s\n' \"$out\" | grep -q -- '--double'"
 
+# Filenames with a backslash, newline or CR must use sha256sum's escaped format.
+esc_dir=$(mktemp -d)
+trap 'rm -f "$tmp"; rm -rf "$dir" "$esc_dir"' EXIT
+printf 'abc' > "$esc_dir/foo\\bar"
+out=$(./sha256 "$esc_dir/foo\\bar")
+expect=$(sha256sum "$esc_dir/foo\\bar")
+check "backslash in filename matches sha256sum" sh -c '[ "$1" = "$2" ]' _ "$out" "$expect"
+
+nlpath="$esc_dir/foo$(printf '\n')bar"
+printf 'abc' > "$nlpath"
+out=$(./sha256 "$nlpath")
+expect=$(sha256sum "$nlpath")
+check "newline in filename matches sha256sum" sh -c '[ "$1" = "$2" ]' _ "$out" "$expect"
+
+crpath="$esc_dir/foo$(printf '\r')bar"
+printf 'abc' > "$crpath"
+out=$(./sha256 "$crpath")
+expect=$(sha256sum "$crpath")
+check "CR in filename matches sha256sum" sh -c '[ "$1" = "$2" ]' _ "$out" "$expect"
+
+# A plain name must still print without a leading backslash.
+printf 'abc' > "$esc_dir/plain"
+out=$(./sha256 "$esc_dir/plain")
+check "plain filename has no leading backslash" sh -c "printf '%s\n' \"$out\" | grep -q '^ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  '"
+
 exit $fail

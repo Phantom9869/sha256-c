@@ -32,12 +32,35 @@ static int hash_stream(FILE *fp, uint8_t digest[SHA256_DIGEST_SIZE], int use_dou
     return 0;
 }
 
+static int needs_escape(const char *name)
+{
+    for (; *name; name++) {
+        if (*name == '\\' || *name == '\n' || *name == '\r')
+            return 1;
+    }
+    return 0;
+}
+
 static void print_digest(const uint8_t digest[SHA256_DIGEST_SIZE], const char *name)
 {
     int i;
+    /* Match sha256sum: a leading backslash, then \\ \n \r in the name. */
+    if (needs_escape(name))
+        putchar('\\');
     for (i = 0; i < SHA256_DIGEST_SIZE; i++)
         printf("%02x", digest[i]);
-    printf("  %s\n", name);
+    fputs("  ", stdout);
+    for (; *name; name++) {
+        if (*name == '\\')
+            fputs("\\\\", stdout);
+        else if (*name == '\n')
+            fputs("\\n", stdout);
+        else if (*name == '\r')
+            fputs("\\r", stdout);
+        else
+            putchar(*name);
+    }
+    putchar('\n');
 }
 
 static int is_help(const char *arg)
