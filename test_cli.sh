@@ -105,4 +105,46 @@ printf 'abc' > "$esc_dir/plain"
 out=$(./sha256 "$esc_dir/plain")
 check "plain filename has no leading backslash" sh -c "printf '%s\n' \"$out\" | grep -q '^ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  '"
 
+# -c/--check verifies files listed in a checksum file, like sha256sum -c.
+ck_dir=$(mktemp -d)
+trap 'rm -f "$tmp"; rm -rf "$dir" "$esc_dir" "$ck_dir"' EXIT
+printf 'abc' > "$ck_dir/one"
+printf 'def' > "$ck_dir/two"
+printf 'abc' > "$ck_dir/back\\slash"
+( cd "$ck_dir" && "$OLDPWD/sha256" one two 'back\slash' > sums )
+rc=0
+out=$(cd "$ck_dir" && "$OLDPWD/sha256" -c sums) || rc=$?
+check "--check reports OK for matching files" sh -c '[ "$1" = "$2" ]' _ "$out" "$(printf 'one: OK\ntwo: OK\n\\back\\\\slash: OK')"
+check "--check exits 0 when everything matches" sh -c '[ "$1" -eq 0 ]' _ "$rc"
+ref=$(cd "$ck_dir" && sha256sum -c sums)
+check "--check output matches sha256sum -c" sh -c '[ "$1" = "$2" ]' _ "$out" "$ref"
+
+printf 'changed' > "$ck_dir/two"
+out=$(cd "$ck_dir" && "$OLDPWD/sha256" -c sums 2>/dev/null) || rc=$?
+check "--check reports FAILED for a changed file" sh -c "printf '%s\n' \"\$1\" | grep -q '^two: FAILED$'" _ "$out"
+check "--check exits 1 on a mismatch" sh -c '[ "$1" -eq 1 ]' _ "$rc"
+rm "$ck_dir/one"
+out=$(cd "$ck_dir" && "$OLDPWD/sha256" --check sums 2>/dev/null) || true
+check "--check reports a missing listed file" sh -c "printf '%s\n' \"\$1\" | grep -q '^one: FAILED open or read$'" _ "$out"
+
+printf 'abc' > "$ck_dir/one"
+( cd "$ck_dir" && "$OLDPWD/sha256" one > sums )
+rc=0
+out=$(cd "$ck_dir" && "$OLDPWD/sha256" one | "$OLDPWD/sha256" -c -) || rc=$?
+check "--check - reads the checksum list from stdin" sh -c '[ "$1" = "one: OK" ] && [ "$2" -eq 0 ]' _ "$out" "$rc"
+
+printf 'not a checksum\n' > "$ck_dir/bad"
+out=$(cd "$ck_dir" && "$OLDPWD/sha256" -c bad 2>&1) || rc=$?
+check "--check rejects a list with no valid lines" sh -c "printf '%s\n' \"\$1\" | grep -q 'no properly formatted checksum lines found' && [ \"\$2\" -eq 1 ]" _ "$out" "$rc"
+
+# The BSD tagged format (openssl dgst -sha256) is accepted too.
+( cd "$ck_dir" && printf 'SHA256 (one) = %s\n' "$(sha256sum one | cut -c1-64)" > bsd )
+out=$(cd "$ck_dir" && "$OLDPWD/sha256" -c bsd)
+check "--check accepts BSD tagged checksum lines" sh -c '[ "$1" = "one: OK" ]' _ "$out"
+
+# --double checks SHA-256d sums.
+( cd "$ck_dir" && "$OLDPWD/sha256" -d one > dsums )
+out=$(cd "$ck_dir" && "$OLDPWD/sha256" -c -d dsums)
+check "--check --double verifies SHA-256d sums" sh -c '[ "$1" = "one: OK" ]' _ "$out"
+
 exit $fail
