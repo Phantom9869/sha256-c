@@ -116,8 +116,12 @@ rc=0
 out=$(cd "$ck_dir" && "$OLDPWD/sha256" -c sums) || rc=$?
 check "--check reports OK for matching files" sh -c '[ "$1" = "$2" ]' _ "$out" "$(printf 'one: OK\ntwo: OK\n\\back\\\\slash: OK')"
 check "--check exits 0 when everything matches" sh -c '[ "$1" -eq 0 ]' _ "$rc"
-ref=$(cd "$ck_dir" && sha256sum -c sums)
-check "--check output matches sha256sum -c" sh -c '[ "$1" = "$2" ]' _ "$out" "$ref"
+# Compare with sha256sum -c on plain names only; older coreutils releases do
+# not read back the escaped-filename lines that newer ones write.
+( cd "$ck_dir" && "$OLDPWD/sha256" one two > plain_sums )
+out_plain=$(cd "$ck_dir" && "$OLDPWD/sha256" -c plain_sums)
+ref=$(cd "$ck_dir" && sha256sum -c plain_sums)
+check "--check output matches sha256sum -c" sh -c '[ "$1" = "$2" ] && [ "$1" = "$3" ]' _ "$out_plain" "$ref" "$(printf 'one: OK\ntwo: OK')"
 
 printf 'changed' > "$ck_dir/two"
 out=$(cd "$ck_dir" && "$OLDPWD/sha256" -c sums 2>/dev/null) || rc=$?
