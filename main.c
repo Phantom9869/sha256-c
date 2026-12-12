@@ -12,12 +12,13 @@
 static void usage(FILE *fp)
 {
     fprintf(fp, "Usage: sha256 [-d|--double] [FILE...]\n");
-    fprintf(fp, "       sha256 -c|--check [-d|--double] [SUMFILE...]\n");
+    fprintf(fp, "       sha256 -c|--check [-d|--double] [-q|--quiet] [SUMFILE...]\n");
     fprintf(fp, "Print the SHA-256 digest of each FILE, or of standard input\n");
     fprintf(fp, "if no files are given. A FILE of - means standard input.\n");
     fprintf(fp, "  -d, --double  hash the digest again (SHA-256d, as used in Bitcoin)\n");
     fprintf(fp, "  -c, --check   read SHA-256 sums from each SUMFILE (or standard input)\n");
     fprintf(fp, "                and check that the listed files still match\n");
+    fprintf(fp, "  -q, --quiet   with --check, do not print OK for files that match\n");
 }
 
 static int hash_stream(FILE *fp, uint8_t digest[SHA256_DIGEST_SIZE], int use_double)
@@ -78,6 +79,11 @@ static int is_double(const char *arg)
     return strcmp(arg, "-d") == 0 || strcmp(arg, "--double") == 0;
 }
 
+
+static int is_quiet(const char *arg)
+{
+    return strcmp(arg, "-q") == 0 || strcmp(arg, "--quiet") == 0;
+}
 
 static int is_check(const char *arg)
 {
@@ -209,7 +215,7 @@ static int parse_sum_line(char *line, uint8_t expected[SHA256_DIGEST_SIZE], char
 }
 
 static void check_stream(FILE *sums, const char *sums_name, int use_double,
-                         struct check_counts *total)
+                         int quiet, struct check_counts *total)
 {
     char *line = NULL;
     size_t cap = 0;
@@ -261,11 +267,15 @@ static void check_stream(FILE *sums, const char *sums_name, int use_double,
         }
         if (fp != stdin)
             fclose(fp);
-        print_listed_name(name);
         if (memcmp(expected, actual, SHA256_DIGEST_SIZE) == 0) {
-            puts(": OK");
+            /* --quiet hides the per-file OK lines but still counts them. */
+            if (!quiet) {
+                print_listed_name(name);
+                puts(": OK");
+            }
             total->ok++;
         } else {
+            print_listed_name(name);
             puts(": FAILED");
             total->mismatch++;
         }
@@ -280,7 +290,7 @@ static void check_stream(FILE *sums, const char *sums_name, int use_double,
     }
 }
 
-static int check_files(int argc, char **argv, int use_double)
+static int check_files(int argc, char **argv, int use_double, int quiet)
 {
     struct check_counts total = {0, 0, 0, 0};
     int end_opts = 0;
@@ -295,7 +305,7 @@ static int check_files(int argc, char **argv, int use_double)
             end_opts = 1;
             continue;
         }
-        if (!end_opts && (is_double(arg) || is_check(arg)))
+        if (!end_opts && (is_double(arg) || is_check(arg) || is_quiet(arg)))
             continue;
         listed++;
         fp = strcmp(arg, "-") == 0 ? stdin : fopen(arg, "r");
@@ -305,12 +315,12 @@ static int check_files(int argc, char **argv, int use_double)
             continue;
         }
         check_stream(fp, strcmp(arg, "-") == 0 ? "standard input" : arg,
-                     use_double, &total);
+                     use_double, quiet, &total);
         if (fp != stdin)
             fclose(fp);
     }
     if (listed == 0)
-        check_stream(stdin, "standard input", use_double, &total);
+        check_stream(stdin, "standard input", use_double, quiet, &total);
 
     if (total.bad_format)
         fprintf(stderr, "sha256: WARNING: %lu line%s improperly formatted\n",
@@ -332,6 +342,7 @@ int main(int argc, char **argv)
     int status = 0;
     int use_double = 0;
     int check_mode = 0;
+    int quiet = 0;
     int i;
 
     /* Options stop at --, so a file named --help can be hashed as: sha256 -- --help */
@@ -350,6 +361,10 @@ int main(int argc, char **argv)
             check_mode = 1;
             continue;
         }
+        if (is_quiet(argv[i])) {
+            quiet = 1;
+            continue;
+        }
         /* A lone "-" is stdin, not an option. Anything else starting with
            '-' would otherwise be treated as a filename and fail confusingly. */
         if (argv[i][0] == '-' && argv[i][1] != '\0') {
@@ -359,8 +374,14 @@ int main(int argc, char **argv)
         }
     }
 
+    if (quiet && !check_mode) {
+        fprintf(stderr, "sha256: --quiet only applies with --check\n");
+        usage(stderr);
+        return 1;
+    }
+
     if (check_mode)
-        return check_files(argc, argv, use_double);
+        return check_files(argc, argv, use_double, quiet);
 
     if (argc < 2) {
         if (hash_stream(stdin, digest, use_double) != 0) {

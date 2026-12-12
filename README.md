@@ -25,7 +25,7 @@ listed file, printing `OK`, `FAILED` or `FAILED open or read` like
 `sha256sum -c`, and exits 1 if any file fails or cannot be read. It reads
 the `sha256sum` format (two spaces, or ` *` for binary mode), the older
 one-space form, escaped filenames, and the BSD tagged form
-`SHA256 (file) = digest`. Combine it with `--double` to verify SHA-256d sums.
+`SHA256 (file) = digest`. Combine it with `--double` to verify SHA-256d sums. `-q` or `--quiet` hides the `OK` lines and prints only failures, and using it without `--check` is an error.
 
 ## Tests
 

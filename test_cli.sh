@@ -151,4 +151,29 @@ check "--check accepts BSD tagged checksum lines" sh -c '[ "$1" = "one: OK" ]' _
 out=$(cd "$ck_dir" && "$OLDPWD/sha256" -c -d dsums)
 check "--check --double verifies SHA-256d sums" sh -c '[ "$1" = "one: OK" ]' _ "$out"
 
+# --quiet hides OK lines but still reports failures and keeps the exit status.
+q_dir=$(mktemp -d)
+trap 'rm -f "$tmp"; rm -rf "$dir" "$ck_dir" "$q_dir"' EXIT
+printf 'abc' > "$q_dir/one"
+printf 'xyz' > "$q_dir/two"
+( cd "$q_dir" && "$OLDPWD/sha256" one two > sums )
+rc=0
+out=$(cd "$q_dir" && "$OLDPWD/sha256" -c -q sums) || rc=$?
+check "--quiet prints nothing when every file matches" sh -c '[ -z "$1" ] && [ "$2" -eq 0 ]' _ "$out" "$rc"
+out=$(cd "$q_dir" && "$OLDPWD/sha256" --check --quiet sums | sha256sum -c --quiet sums; echo "sys=$?")
+check "--quiet matches sha256sum -c --quiet" sh -c '[ "$1" = "sys=0" ]' _ "$out"
+printf 'changed' > "$q_dir/two"
+rc=0
+out=$(cd "$q_dir" && "$OLDPWD/sha256" -c --quiet sums 2>/dev/null) || rc=$?
+check "--quiet still prints FAILED for a changed file" sh -c '[ "$1" = "two: FAILED" ]' _ "$out"
+check "--quiet still exits 1 on a mismatch" sh -c '[ "$1" -eq 1 ]' _ "$rc"
+rm "$q_dir/two"
+rc=0
+out=$(cd "$q_dir" && "$OLDPWD/sha256" -c -q sums 2>/dev/null) || rc=$?
+check "--quiet still reports a missing listed file" sh -c 'printf "%s\n" "$1" | grep -q "^two: FAILED open or read$" && [ "$2" -eq 1 ]' _ "$out" "$rc"
+err=$(./sha256 -q "$q_dir/one" 2>&1) && { echo "FAIL  --quiet without --check exit status was 0"; fail=1; } || true
+check "--quiet without --check is refused" sh -c "printf '%s\n' \"\$1\" | grep -q 'quiet only applies with --check'" _ "$err"
+out=$(./sha256 --help)
+check "help mentions --quiet" sh -c "printf '%s\n' \"\$1\" | grep -q -- '--quiet'" _ "$out"
+
 exit $fail
